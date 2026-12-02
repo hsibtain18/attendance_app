@@ -1,0 +1,29 @@
+Personal Attendance Application — Requirements (Next.js + Neon)
+Version 2.0 · 2 December 2026
+
+Stack (locked for this project):
+- Next.js TypeScript PWA
+- Neon Postgres via Prisma
+- Google OAuth only (no GitHub)
+- Deploy: Netlify (preferred) or Node host
+
+Hard rules:
+- Follow this document; do not deviate or hallucinate results
+- Secrets only in .env / host env vars (never commit)
+- Stay logged in; store local user.id + Google provider account id
+- Allowlisted emails only
+- One git commit per completed feature
+- If git remote missing, ask user for repo URL
+- Reporting period default 26→25; daily target default 9h
+- Historical attendance sorts by attendance time; created_at separate
+- Remaining never negative; overtime separate
+
+How to run:
+  cp .env.example .env
+  # set DATABASE_URL (Neon), GOOGLE_*, AUTH_SECRET, AUTH_ALLOWLIST_EMAILS
+  npm install
+  npx prisma db push
+  npm run dev
+  # or ./manage.sh
+
+See README.md for Google redirect URIs and Netlify deploy.

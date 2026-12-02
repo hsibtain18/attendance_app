@@ -1,0 +1,28 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #f8fafc;
+  --foreground: #0f172a;
+}
+
+html.dark {
+  --background: #020617;
+  --foreground: #e2e8f0;
+}
+
+body {
+  color: var(--foreground);
+  background: var(--background);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+/* datetime-local controls stay readable in both themes */
+input[type="datetime-local"] {
+  color-scheme: light;
+}
+
+html.dark input[type="datetime-local"] {
+  color-scheme: dark;
+}
