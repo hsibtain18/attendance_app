@@ -18,7 +18,7 @@ export function InstallAppButton({ className = "" }: { className?: string }) {
       return;
     }
 
-    const on bip = (e: Event) => {
+    const onBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
       setDeferred(e as BeforeInstallPromptEvent);
     };
@@ -27,10 +27,10 @@ export function InstallAppButton({ className = "" }: { className?: string }) {
       setDeferred(null);
     };
 
-    window.addEventListener("beforeinstallprompt", onbip);
+    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
     window.addEventListener("appinstalled", onInstalled);
     return () => {
-      window.removeEventListener("beforeinstallprompt", onbip);
+      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
       window.removeEventListener("appinstalled", onInstalled);
     };
   }, []);
@@ -62,7 +62,9 @@ export function InstallAppButton({ className = "" }: { className?: string }) {
       >
         Install app
       </button>
-      {hint ? <p className="mt-2 max-w-xs text-xs text-slate-500 dark:text-slate-400">{hint}</p> : null}
+      {hint ? (
+        <p className="mt-2 max-w-xs text-xs text-slate-500 dark:text-slate-400">{hint}</p>
+      ) : null}
     </div>
   );
 }
