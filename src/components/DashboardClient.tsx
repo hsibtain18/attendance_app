@@ -97,8 +97,9 @@ export function DashboardClient({ initial }: { initial: Dashboard }) {
  const overtime = Math.max(0, liveElapsed - data.dailyTargetMinutes);
  const estimatedCheckout = data.checkedIn
    ? new Date(Date.now() + remaining * 60_000).toLocaleTimeString([], {
-       hour: "2-digit",
+       hour: "numeric",
        minute: "2-digit",
+       hour12:true
      })
    : null;
 
