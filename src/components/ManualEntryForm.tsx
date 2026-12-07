@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 function toLocalInputValue(d: Date) {
   const pad = (n: number) => n.toString().padStart(2, "0");
@@ -10,11 +10,16 @@ function toLocalInputValue(d: Date) {
 
 export function ManualEntryForm() {
   const router = useRouter();
-  const [checkIn, setCheckIn] = useState(toLocalInputValue(new Date()));
+  const [checkIn, setCheckIn] = useState("");
   const [checkOut, setCheckOut] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+
+  // Avoid SSR/client time mismatch (hydration)
+  useEffect(() => {
+    setCheckIn(toLocalInputValue(new Date()));
+  }, []);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -22,26 +27,16 @@ export function ManualEntryForm() {
     setError(null);
     setOk(null);
     try {
-      const inRes = await fetch("/api/attendance/check-in", {
+      const res = await fetch("/api/attendance/manual", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           checkIn: new Date(checkIn).toISOString(),
-          manual: true,
+          ...(checkOut ? { checkOut: new Date(checkOut).toISOString() } : {}),
         }),
       });
-      const inJson = await inRes.json();
-      if (!inRes.ok) throw new Error(inJson.error || "Check-in failed");
-
-      if (checkOut) {
-        const outRes = await fetch("/api/attendance/check-out", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ checkOut: new Date(checkOut).toISOString() }),
-        });
-        const outJson = await outRes.json();
-        if (!outRes.ok) throw new Error(outJson.error || "Check-out failed");
-      }
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Manual entry failed");
 
       setOk("Manual attendance saved.");
       setCheckOut("");

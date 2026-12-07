@@ -43,7 +43,9 @@ export function getReportingPeriod(
 
 export function sessionMinutes(checkIn: Date, checkOut: Date | null, now = new Date()): number {
   const end = checkOut ?? now;
-  return Math.max(0, differenceInMinutes(end, checkIn));
+  // differenceInMinutes truncates; keep sub-minute sessions as 0 but never negative
+  const mins = differenceInMinutes(end, checkIn);
+  return Number.isFinite(mins) ? Math.max(0, mins) : 0;
 }
 
 export function formatDuration(totalMinutes: number): string {
@@ -66,4 +68,59 @@ export function todayBounds(timeZone = "Asia/Karachi", now = new Date()) {
   const start = fromZonedTime(startOfDay(local), timeZone);
   const end = fromZonedTime(endOfDay(local), timeZone);
   return { start, end };
+}
+
+/** Local calendar day key YYYY-MM-DD in the given timezone. */
+export function localDayKey(instant: Date, timeZone = "Asia/Karachi"): string {
+  return format(toZonedTime(instant, timeZone), "yyyy-MM-dd");
+}
+
+/**
+ * Period balance across completed worked days: shortfalls carry forward and
+ * overtime reduces them. Example: Fri 7h + Mon 10.5h @ 9h → 0.5h pending.
+ * Only fully completed days count (open / half check-ins are excluded).
+ */
+export function periodBalance(
+  dayMinutes: Iterable<number>,
+  dailyTargetMinutes: number,
+): { workDays: number; expectedMinutes: number; pendingMinutes: number; overtimeMinutes: number } {
+  let workDays = 0;
+  let total = 0;
+  for (const mins of dayMinutes) {
+    workDays += 1;
+    total += Math.max(0, mins);
+  }
+  const expectedMinutes = workDays * dailyTargetMinutes;
+  return {
+    workDays,
+    expectedMinutes,
+    pendingMinutes: Math.max(0, expectedMinutes - total),
+    overtimeMinutes: Math.max(0, total - expectedMinutes),
+  };
+}
+
+/**
+ * Live period remaining while today is in progress:
+ * - Debt comes only from completed earlier days
+ * - Today's open/half check-in does NOT add another 9h of debt
+ * - Today's overtime (over 9h) pays down that completed-day debt
+ */
+export function livePeriodBalance(opts: {
+  priorPendingMinutes: number;
+  todayElapsedMinutes: number;
+  dailyTargetMinutes: number;
+}) {
+  const todayElapsed = Math.max(0, opts.todayElapsedMinutes);
+  const todayRemaining = Math.max(0, opts.dailyTargetMinutes - todayElapsed);
+  const todayOvertime = Math.max(0, todayElapsed - opts.dailyTargetMinutes);
+  const priorPending = Math.max(0, opts.priorPendingMinutes);
+  const periodPendingMinutes = Math.max(0, priorPending - todayOvertime);
+  const periodOvertimeMinutes = Math.max(0, todayOvertime - priorPending);
+
+  return {
+    todayRemainingMinutes: todayRemaining,
+    todayOvertimeMinutes: todayOvertime,
+    periodPendingMinutes,
+    periodOvertimeMinutes,
+  };
 }
