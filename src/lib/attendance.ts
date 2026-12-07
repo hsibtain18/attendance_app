@@ -26,6 +26,7 @@ export async function getDashboardData(userId: string) {
   const periodSessions = await prisma.attendanceSession.findMany({
     where: {
       userId,
+      deletedAt: null,
       checkIn: { gte: period.start, lte: period.end },
     },
     orderBy: { checkIn: "asc" },
@@ -129,7 +130,7 @@ export async function checkIn(
   entryType: EntryType = EntryType.RECORDED,
 ) {
   const open = await prisma.attendanceSession.findFirst({
-    where: { userId, checkOut: null },
+    where: { userId, checkOut: null, deletedAt: null },
   });
   if (open) {
     throw new Error("Already checked in. Sign out first.");
@@ -168,7 +169,7 @@ export async function createManualSession(
 
 export async function checkOut(userId: string, checkOut: Date) {
   const open = await prisma.attendanceSession.findFirst({
-    where: { userId, checkOut: null },
+    where: { userId, checkOut: null, deletedAt: null },
     orderBy: { checkIn: "desc" },
   });
   if (!open) {
@@ -196,6 +197,9 @@ export async function updateSession(
   if (!existing) {
     throw new Error("Attendance entry not found.");
   }
+  if (existing.deletedAt) {
+    throw new Error("Deleted entries cannot be edited.");
+  }
 
   const nextCheckIn = data.checkIn ?? existing.checkIn;
   const nextCheckOut =
@@ -214,7 +218,7 @@ export async function updateSession(
   // Only one open session per user
   if (nextCheckOut === null) {
     const otherOpen = await prisma.attendanceSession.findFirst({
-      where: { userId, checkOut: null, NOT: { id: sessionId } },
+      where: { userId, checkOut: null, deletedAt: null, NOT: { id: sessionId } },
     });
     if (otherOpen) {
       throw new Error("Another session is already open. Close it first.");
@@ -227,6 +231,24 @@ export async function updateSession(
       checkIn: nextCheckIn,
       checkOut: nextCheckOut,
     },
+  });
+}
+
+/** Keep the row, but exclude it from totals and open-session checks. */
+export async function softDeleteSession(userId: string, sessionId: string) {
+  const existing = await prisma.attendanceSession.findFirst({
+    where: { id: sessionId, userId },
+  });
+  if (!existing) {
+    throw new Error("Attendance entry not found.");
+  }
+  if (existing.deletedAt) {
+    return existing;
+  }
+
+  return prisma.attendanceSession.update({
+    where: { id: sessionId },
+    data: { deletedAt: new Date() },
   });
 }
 
@@ -246,10 +268,12 @@ export async function listHistory(userId: string) {
   const target = settings.dailyTargetMinutes;
 
   return sessions.map((s) => {
+    const deleted = Boolean(s.deletedAt);
     const mins = s.checkOut ? sessionMinutes(s.checkIn, s.checkOut, now) : null;
     // short <1h · under = below daily target · long = over target · open = no checkout
-    let durationTone: "short" | "under" | "normal" | "long" | "open" = "normal";
-    if (mins === null) durationTone = "open";
+    let durationTone: "short" | "under" | "normal" | "long" | "open" | "deleted" = "normal";
+    if (deleted) durationTone = "deleted";
+    else if (mins === null) durationTone = "open";
     else if (mins < 60) durationTone = "short";
     else if (mins < target) durationTone = "under";
     else if (mins > target) durationTone = "long";
@@ -260,11 +284,12 @@ export async function listHistory(userId: string) {
       checkOut: s.checkOut?.toISOString() ?? null,
       entryType: s.entryType,
       createdAt: s.createdAt.toISOString(),
+      deletedAt: s.deletedAt?.toISOString() ?? null,
       durationMinutes: mins,
       durationFormatted: mins !== null ? formatDuration(mins) : "In progress",
       durationTone,
       dailyTargetMinutes: target,
-      status: s.checkOut ? "complete" : "incomplete",
+      status: deleted ? "deleted" : s.checkOut ? "complete" : "incomplete",
     };
   });
 }

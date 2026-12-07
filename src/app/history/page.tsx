@@ -21,7 +21,8 @@ export default async function HistoryPage() {
             <h1 className="text-3xl font-semibold text-slate-900 dark:text-white">History</h1>
             <p className="mt-1 text-slate-500 dark:text-slate-400">
               Sorted by attendance time (not created time). Under-target, short (&lt;1h), and
-              over-target rows are highlighted.
+              over-target rows are highlighted. Deleted rows stay visible and are excluded from
+              totals.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

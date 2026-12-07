@@ -11,7 +11,8 @@ type HistoryRow = {
   createdAt: string;
   durationMinutes: number | null;
   durationFormatted: string;
-  durationTone: "short" | "under" | "normal" | "long" | "open";
+  durationTone: "short" | "under" | "normal" | "long" | "open" | "deleted";
+  deletedAt: string | null;
   status: string;
 };
 
@@ -42,6 +43,8 @@ function rowClass(tone: HistoryRow["durationTone"]) {
       return "border-t border-emerald-200/80 bg-emerald-50 text-emerald-950 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-100";
     case "open":
       return "border-t border-sky-200/80 bg-sky-50 text-sky-950 dark:border-sky-900/50 dark:bg-sky-950/40 dark:text-sky-100";
+    case "deleted":
+      return "border-t border-slate-200 bg-slate-100 text-slate-400 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-500";
     default:
       return "border-t border-slate-200 dark:border-slate-800";
   }
@@ -63,6 +66,7 @@ export function HistoryTable({ rows }: { rows: HistoryRow[] }) {
   const [checkIn, setCheckIn] = useState("");
   const [checkOut, setCheckOut] = useState("");
   const [busy, setBusy] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   function openEdit(row: HistoryRow) {
@@ -96,6 +100,25 @@ export function HistoryTable({ rows }: { rows: HistoryRow[] }) {
     }
   }
 
+  async function markDeleted(row: HistoryRow) {
+    const ok = window.confirm(
+      "Mark this entry as deleted? It stays in history, greyed out, and is left out of totals.",
+    );
+    if (!ok) return;
+    setDeletingId(row.id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/attendance/${row.id}`, { method: "DELETE" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Delete failed");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   return (
     <>
       <div className="mt-8 overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
@@ -120,14 +143,17 @@ export function HistoryTable({ rows }: { rows: HistoryRow[] }) {
             ) : (
               rows.map((r) => (
                 <tr key={r.id} className={rowClass(r.durationTone)}>
-                  <td className="px-4 py-3">
+                  <td className={`px-4 py-3 ${r.deletedAt ? "line-through" : ""}`}>
                     <LocalDate iso={r.checkIn} />
                   </td>
-                  <td className="px-4 py-3">
+                  <td className={`px-4 py-3 ${r.deletedAt ? "line-through" : ""}`}>
                     <LocalDate iso={r.checkOut} />
                   </td>
                   <td className="px-4 py-3 font-medium">
-                    {r.durationFormatted}
+                    <span className={r.deletedAt ? "line-through" : ""}>{r.durationFormatted}</span>
+                    {r.durationTone === "deleted" ? (
+                      <span className="ml-2 text-xs font-normal">deleted</span>
+                    ) : null}
                     {r.durationTone === "short" ? (
                       <span className="ml-2 text-xs font-normal opacity-80">&lt; 1h</span>
                     ) : null}
@@ -138,18 +164,32 @@ export function HistoryTable({ rows }: { rows: HistoryRow[] }) {
                       <span className="ml-2 text-xs font-normal opacity-80">over target</span>
                     ) : null}
                   </td>
-                  <td className="px-4 py-3">{r.entryType}</td>
-                  <td className="px-4 py-3 opacity-80">
+                  <td className={`px-4 py-3 ${r.deletedAt ? "line-through" : ""}`}>{r.entryType}</td>
+                  <td className={`px-4 py-3 opacity-80 ${r.deletedAt ? "line-through" : ""}`}>
                     <LocalDate iso={r.createdAt} />
                   </td>
                   <td className="px-4 py-3">
-                    <button
-                      type="button"
-                      onClick={() => openEdit(r)}
-                      className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
-                    >
-                      Edit
-                    </button>
+                    <div className="flex gap-2">
+                      {r.deletedAt ? null : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEdit(r)}
+                            className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => markDeleted(r)}
+                            disabled={deletingId === r.id}
+                            className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-500 hover:bg-slate-200 disabled:opacity-60 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-slate-800"
+                          >
+                            {deletingId === r.id ? "Deleting…" : "Delete"}
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))
@@ -169,7 +209,15 @@ export function HistoryTable({ rows }: { rows: HistoryRow[] }) {
           <span className="inline-flex items-center gap-2">
             <span className="h-3 w-3 rounded bg-sky-200 dark:bg-sky-800" /> In progress
           </span>
+          <span className="inline-flex items-center gap-2">
+            <span className="h-3 w-3 rounded bg-slate-300 dark:bg-slate-600" /> Deleted (not in totals)
+          </span>
         </div>
+        {error && !editing ? (
+          <p className="border-t border-slate-200 px-4 py-3 text-sm text-red-600 dark:border-slate-800 dark:text-red-300">
+            {error}
+          </p>
+        ) : null}
       </div>
 
       {editing ? (
