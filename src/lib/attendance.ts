@@ -184,6 +184,52 @@ export async function checkOut(userId: string, checkOut: Date) {
   });
 }
 
+/** Update check-in / check-out for a session owned by the user. */
+export async function updateSession(
+  userId: string,
+  sessionId: string,
+  data: { checkIn?: Date; checkOut?: Date | null },
+) {
+  const existing = await prisma.attendanceSession.findFirst({
+    where: { id: sessionId, userId },
+  });
+  if (!existing) {
+    throw new Error("Attendance entry not found.");
+  }
+
+  const nextCheckIn = data.checkIn ?? existing.checkIn;
+  const nextCheckOut =
+    data.checkOut === undefined ? existing.checkOut : data.checkOut;
+
+  if (Number.isNaN(nextCheckIn.getTime())) {
+    throw new Error("Invalid check-in time.");
+  }
+  if (nextCheckOut && Number.isNaN(nextCheckOut.getTime())) {
+    throw new Error("Invalid check-out time.");
+  }
+  if (nextCheckOut && nextCheckOut < nextCheckIn) {
+    throw new Error("Check-out cannot be before check-in.");
+  }
+
+  // Only one open session per user
+  if (nextCheckOut === null) {
+    const otherOpen = await prisma.attendanceSession.findFirst({
+      where: { userId, checkOut: null, NOT: { id: sessionId } },
+    });
+    if (otherOpen) {
+      throw new Error("Another session is already open. Close it first.");
+    }
+  }
+
+  return prisma.attendanceSession.update({
+    where: { id: sessionId },
+    data: {
+      checkIn: nextCheckIn,
+      checkOut: nextCheckOut,
+    },
+  });
+}
+
 export async function listHistory(userId: string) {
   const settings = await prisma.reportingSettings.upsert({
     where: { userId },

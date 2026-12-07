@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 type HistoryRow = {
@@ -13,6 +14,12 @@ type HistoryRow = {
   durationTone: "short" | "under" | "normal" | "long" | "open";
   status: string;
 };
+
+function toLocalInputValue(iso: string) {
+  const d = new Date(iso);
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 function formatLocal(iso: string) {
   return new Date(iso).toLocaleString([], {
@@ -28,13 +35,10 @@ function formatLocal(iso: string) {
 function rowClass(tone: HistoryRow["durationTone"]) {
   switch (tone) {
     case "short":
-      // under 1 hour
       return "border-t border-amber-300/80 bg-amber-100 text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/55 dark:text-amber-100";
     case "under":
-      // completed but under daily target (e.g. 6h 22m of 9h)
       return "border-t border-orange-200/80 bg-orange-50 text-orange-950 dark:border-orange-900/50 dark:bg-orange-950/40 dark:text-orange-100";
     case "long":
-      // over daily target
       return "border-t border-emerald-200/80 bg-emerald-50 text-emerald-950 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-100";
     case "open":
       return "border-t border-sky-200/80 bg-sky-50 text-sky-950 dark:border-sky-900/50 dark:bg-sky-950/40 dark:text-sky-100";
@@ -54,69 +58,174 @@ function LocalDate({ iso }: { iso: string | null }) {
 }
 
 export function HistoryTable({ rows }: { rows: HistoryRow[] }) {
+  const router = useRouter();
+  const [editing, setEditing] = useState<HistoryRow | null>(null);
+  const [checkIn, setCheckIn] = useState("");
+  const [checkOut, setCheckOut] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function openEdit(row: HistoryRow) {
+    setEditing(row);
+    setCheckIn(toLocalInputValue(row.checkIn));
+    setCheckOut(row.checkOut ? toLocalInputValue(row.checkOut) : "");
+    setError(null);
+  }
+
+  async function saveEdit() {
+    if (!editing) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/attendance/${editing.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          checkIn: new Date(checkIn).toISOString(),
+          checkOut: checkOut ? new Date(checkOut).toISOString() : null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Update failed");
+      setEditing(null);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <div className="mt-8 overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
-      <table className="min-w-full text-left text-sm">
-        <thead className="bg-slate-100 text-slate-500 dark:bg-slate-900 dark:text-slate-400">
-          <tr>
-            <th className="px-4 py-3">Check-in</th>
-            <th className="px-4 py-3">Check-out</th>
-            <th className="px-4 py-3">Duration</th>
-            <th className="px-4 py-3">Type</th>
-            <th className="px-4 py-3">Created</th>
-          </tr>
-        </thead>
-        <tbody className="bg-white dark:bg-transparent">
-          {rows.length === 0 ? (
+    <>
+      <div className="mt-8 overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+        <table className="min-w-full text-left text-sm">
+          <thead className="bg-slate-100 text-slate-500 dark:bg-slate-900 dark:text-slate-400">
             <tr>
-              <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
-                No attendance yet.
-              </td>
+              <th className="px-4 py-3">Check-in</th>
+              <th className="px-4 py-3">Check-out</th>
+              <th className="px-4 py-3">Duration</th>
+              <th className="px-4 py-3">Type</th>
+              <th className="px-4 py-3">Created</th>
+              <th className="px-4 py-3"> </th>
             </tr>
-          ) : (
-            rows.map((r) => (
-              <tr key={r.id} className={rowClass(r.durationTone)}>
-                <td className="px-4 py-3">
-                  <LocalDate iso={r.checkIn} />
-                </td>
-                <td className="px-4 py-3">
-                  <LocalDate iso={r.checkOut} />
-                </td>
-                <td className="px-4 py-3 font-medium">
-                  {r.durationFormatted}
-                  {r.durationTone === "short" ? (
-                    <span className="ml-2 text-xs font-normal opacity-80">&lt; 1h</span>
-                  ) : null}
-                  {r.durationTone === "under" ? (
-                    <span className="ml-2 text-xs font-normal opacity-80">under target</span>
-                  ) : null}
-                  {r.durationTone === "long" ? (
-                    <span className="ml-2 text-xs font-normal opacity-80">over target</span>
-                  ) : null}
-                </td>
-                <td className="px-4 py-3">{r.entryType}</td>
-                <td className="px-4 py-3 opacity-80">
-                  <LocalDate iso={r.createdAt} />
+          </thead>
+          <tbody className="bg-white dark:bg-transparent">
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                  No attendance yet.
                 </td>
               </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-      <div className="flex flex-wrap gap-4 border-t border-slate-200 px-4 py-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-        <span className="inline-flex items-center gap-2">
-          <span className="h-3 w-3 rounded bg-amber-300 dark:bg-amber-700" /> Under 1 hour
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <span className="h-3 w-3 rounded bg-orange-200 dark:bg-orange-800" /> Under daily target
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <span className="h-3 w-3 rounded bg-emerald-200 dark:bg-emerald-800" /> Over daily target
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <span className="h-3 w-3 rounded bg-sky-200 dark:bg-sky-800" /> In progress
-        </span>
+            ) : (
+              rows.map((r) => (
+                <tr key={r.id} className={rowClass(r.durationTone)}>
+                  <td className="px-4 py-3">
+                    <LocalDate iso={r.checkIn} />
+                  </td>
+                  <td className="px-4 py-3">
+                    <LocalDate iso={r.checkOut} />
+                  </td>
+                  <td className="px-4 py-3 font-medium">
+                    {r.durationFormatted}
+                    {r.durationTone === "short" ? (
+                      <span className="ml-2 text-xs font-normal opacity-80">&lt; 1h</span>
+                    ) : null}
+                    {r.durationTone === "under" ? (
+                      <span className="ml-2 text-xs font-normal opacity-80">under target</span>
+                    ) : null}
+                    {r.durationTone === "long" ? (
+                      <span className="ml-2 text-xs font-normal opacity-80">over target</span>
+                    ) : null}
+                  </td>
+                  <td className="px-4 py-3">{r.entryType}</td>
+                  <td className="px-4 py-3 opacity-80">
+                    <LocalDate iso={r.createdAt} />
+                  </td>
+                  <td className="px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(r)}
+                      className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      Edit
+                    </button>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+        <div className="flex flex-wrap gap-4 border-t border-slate-200 px-4 py-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+          <span className="inline-flex items-center gap-2">
+            <span className="h-3 w-3 rounded bg-amber-300 dark:bg-amber-700" /> Under 1 hour
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <span className="h-3 w-3 rounded bg-orange-200 dark:bg-orange-800" /> Under daily target
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <span className="h-3 w-3 rounded bg-emerald-200 dark:bg-emerald-800" /> Over daily target
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <span className="h-3 w-3 rounded bg-sky-200 dark:bg-sky-800" /> In progress
+          </span>
+        </div>
       </div>
-    </div>
+
+      {editing ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 dark:bg-black/60">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-700 dark:bg-slate-900">
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-white">
+              Edit attendance
+            </h2>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+              Clear check-out to leave the session open.
+            </p>
+            <div className="mt-4 grid gap-4">
+              <label className="block text-sm text-slate-700 dark:text-slate-300">
+                Check-in
+                <input
+                  type="datetime-local"
+                  required
+                  value={checkIn}
+                  onChange={(e) => setCheckIn(e.target.value)}
+                  className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </label>
+              <label className="block text-sm text-slate-700 dark:text-slate-300">
+                Check-out (optional)
+                <input
+                  type="datetime-local"
+                  value={checkOut}
+                  onChange={(e) => setCheckOut(e.target.value)}
+                  className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </label>
+            </div>
+            {error ? (
+              <p className="mt-3 text-sm text-red-600 dark:text-red-300">{error}</p>
+            ) : null}
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                className="rounded-lg px-3 py-2 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                onClick={() => setEditing(null)}
+                disabled={busy}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="rounded-lg bg-sky-500 px-4 py-2 font-medium text-slate-950 disabled:opacity-60"
+                onClick={saveEdit}
+                disabled={busy || !checkIn}
+              >
+                {busy ? "Saving…" : "Save changes"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
