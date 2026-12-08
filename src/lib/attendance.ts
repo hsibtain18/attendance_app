@@ -1,4 +1,5 @@
 import { EntryType } from "@prisma/client";
+import { fromZonedTime } from "date-fns-tz";
 import { prisma } from "@/lib/prisma";
 import {
   formatDuration,
@@ -165,6 +166,32 @@ export async function createManualSession(
       attendanceTimezone: "Asia/Karachi",
     },
   });
+}
+
+/**
+ * Add a block of hours on a given local date (counts toward totals only).
+ * Stored as a normal MANUAL session starting at 12:00 local.
+ */
+export async function addHoursOnDate(
+  userId: string,
+  dateYmd: string,
+  durationMinutes: number,
+  timeZone = "Asia/Karachi",
+) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateYmd)) {
+    throw new Error("Invalid date. Use YYYY-MM-DD.");
+  }
+  const mins = Math.floor(durationMinutes);
+  if (!Number.isFinite(mins) || mins <= 0) {
+    throw new Error("Duration must be greater than 0.");
+  }
+  if (mins > 24 * 60) {
+    throw new Error("Duration cannot exceed 24 hours.");
+  }
+
+  const checkIn = fromZonedTime(`${dateYmd}T12:00:00`, timeZone);
+  const checkOut = new Date(checkIn.getTime() + mins * 60_000);
+  return createManualSession(userId, checkIn, checkOut);
 }
 
 export async function checkOut(userId: string, checkOut: Date) {
