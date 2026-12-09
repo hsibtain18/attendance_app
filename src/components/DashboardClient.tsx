@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { signOut } from "next-auth/react";
-import { formatDuration, livePeriodBalance } from "@/lib/time";
+import { formatDuration, formatSignedDuration, livePeriodBalance } from "@/lib/time";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { InstallAppButton } from "@/components/InstallAppButton";
 
@@ -115,11 +115,16 @@ export function DashboardClient({ initial }: { initial: Dashboard }) {
   });
   const todayRemaining = balance.todayRemainingMinutes;
   const todayOvertime = balance.todayOvertimeMinutes;
-  // Completed-days catch-up only (open check-in does not add 9h debt)
-  const remaining = balance.periodPendingMinutes;
-  const periodOvertime = balance.periodOvertimeMinutes;
-  // Estimate when today's 9h is done; if already over target, when catch-up OT clears debt
-  const etaMinutes = todayRemaining > 0 ? todayRemaining : remaining;
+  // Signed period balance: − owed, + over (never hide the amount)
+  const periodSigned = balance.periodSignedMinutes;
+  const todaySigned = balance.todaySignedMinutes;
+  // Estimate when today's 9h is done; if already over, when catch-up OT clears debt
+  const etaMinutes =
+    todayRemaining > 0
+      ? todayRemaining
+      : periodSigned < 0
+        ? Math.abs(periodSigned)
+        : 0;
   const estimatedCheckout =
     mounted && data.checkedIn && etaMinutes > 0
       ? new Date(Date.now() + etaMinutes * 60_000).toLocaleTimeString([], {
@@ -166,39 +171,29 @@ export function DashboardClient({ initial }: { initial: Dashboard }) {
           {data.totalPeriodFormatted}
         </p>
         <p className="mt-2 text-slate-500">
-          Period debt uses completed entries only; today&apos;s overtime pays it down.
+          − owed · + over target (completed days; today&apos;s OT pays down debt)
         </p>
-        {/* Remaining only shown when > 0; at 0 or surplus it stays 0 / Caught up */}
         <div className="mt-6">
           <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-950/60">
-            <p className="text-xs uppercase tracking-wide text-slate-500">Period remaining</p>
-            {remaining > 0 ? (
-              <>
-                <p className="mt-1 text-2xl font-semibold text-amber-600 dark:text-amber-300">
-                  {formatDuration(remaining)}
-                </p>
-                {(data.priorPendingMinutes ?? 0) > 0 ? (
-                  <p className="mt-1 text-xs text-slate-500">
-                    From completed days
-                    {todayOvertime > 0
-                      ? ` · ${formatDuration(todayOvertime)} OT applied`
-                      : ""}
-                  </p>
-                ) : null}
-              </>
-            ) : (
-              <>
-                <p className="mt-1 text-2xl font-semibold text-emerald-600 dark:text-emerald-300">
-                  Caught up
-                </p>
-                <p className="mt-1 text-xs text-slate-500">Remaining stays at 0 after target is met</p>
-                {periodOvertime > 0 ? (
-                  <p className="mt-1 text-xs text-emerald-600 dark:text-emerald-300">
-                    Period surplus: {formatDuration(periodOvertime)}
-                  </p>
-                ) : null}
-              </>
-            )}
+            <p className="text-xs uppercase tracking-wide text-slate-500">Period balance</p>
+            <p
+              className={`mt-1 text-2xl font-semibold ${
+                periodSigned < 0
+                  ? "text-amber-600 dark:text-amber-300"
+                  : periodSigned > 0
+                    ? "text-emerald-600 dark:text-emerald-300"
+                    : "text-slate-900 dark:text-white"
+              }`}
+            >
+              {formatSignedDuration(periodSigned)}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {periodSigned < 0
+                ? "Hours still owed"
+                : periodSigned > 0
+                  ? "Hours over target"
+                  : "Even with target"}
+            </p>
           </div>
         </div>
       </section>
@@ -211,23 +206,25 @@ export function DashboardClient({ initial }: { initial: Dashboard }) {
           </p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <p className="text-sm text-slate-500 dark:text-slate-400">TODAY&apos;S REMAINING</p>
-          {todayRemaining > 0 ? (
-            <p className="mt-2 text-4xl font-semibold text-amber-600 dark:text-amber-300">
-              {formatDuration(todayRemaining)}
-            </p>
-          ) : (
-            <>
-              <p className="mt-2 text-4xl font-semibold text-emerald-600 dark:text-emerald-300">
-                Target met
-              </p>
-              {todayOvertime > 0 ? (
-                <p className="mt-2 text-sm text-emerald-600 dark:text-emerald-300">
-                  Today overtime: {formatDuration(todayOvertime)} (reduces period debt)
-                </p>
-              ) : null}
-            </>
-          )}
+          <p className="text-sm text-slate-500 dark:text-slate-400">TODAY&apos;S BALANCE</p>
+          <p
+            className={`mt-2 text-4xl font-semibold ${
+              todaySigned < 0
+                ? "text-amber-600 dark:text-amber-300"
+                : todaySigned > 0
+                  ? "text-emerald-600 dark:text-emerald-300"
+                  : "text-slate-900 dark:text-white"
+            }`}
+          >
+            {formatSignedDuration(todaySigned)}
+          </p>
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+            {todaySigned < 0
+              ? "Still owed today"
+              : todaySigned > 0
+                ? "Over today’s target"
+                : "Today’s target met"}
+          </p>
         </div>
       </section>
 
@@ -246,9 +243,7 @@ export function DashboardClient({ initial }: { initial: Dashboard }) {
           {data.openSession ? " · Current session running" : ""}
         </p>
         <p className="mt-2 text-slate-600 dark:text-slate-300">
-          {remaining > 0
-            ? `Period remaining: ${formatDuration(remaining)}`
-            : "Period remaining: caught up (0)"}
+          Period balance: {formatSignedDuration(periodSigned)}
           {estimatedCheckout ? ` · Estimated checkout: ${estimatedCheckout}` : ""}
         </p>
         <div className="mt-6 flex flex-wrap gap-3">

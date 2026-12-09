@@ -55,6 +55,14 @@ export function formatDuration(totalMinutes: number): string {
   return `${h}h ${mins.toString().padStart(2, "0")}m`;
 }
 
+/** Signed balance: owed → "-2h 04m", over → "+1h 30m", even → "0h 00m". */
+export function formatSignedDuration(signedMinutes: number): string {
+  const whole = Math.trunc(signedMinutes);
+  if (whole === 0) return "0h 00m";
+  const sign = whole > 0 ? "+" : "-";
+  return `${sign}${formatDuration(Math.abs(whole))}`;
+}
+
 export function remainingMinutes(elapsed: number, target: number): number {
   return Math.max(0, target - elapsed);
 }
@@ -116,11 +124,16 @@ export function livePeriodBalance(opts: {
   const priorPending = Math.max(0, opts.priorPendingMinutes);
   const periodPendingMinutes = Math.max(0, priorPending - todayOvertime);
   const periodOvertimeMinutes = Math.max(0, todayOvertime - priorPending);
+  // + surplus / − owed
+  const periodSignedMinutes = periodOvertimeMinutes - periodPendingMinutes;
+  const todaySignedMinutes = todayElapsed - opts.dailyTargetMinutes;
 
   return {
     todayRemainingMinutes: todayRemaining,
     todayOvertimeMinutes: todayOvertime,
     periodPendingMinutes,
     periodOvertimeMinutes,
+    periodSignedMinutes,
+    todaySignedMinutes,
   };
 }
