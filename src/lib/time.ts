@@ -84,14 +84,21 @@ export function localDayKey(instant: Date, timeZone = "Asia/Karachi"): string {
 }
 
 /**
- * Period balance across completed worked days: shortfalls carry forward and
- * overtime reduces them. Example: Fri 7h + Mon 10.5h @ 9h → 0.5h pending.
- * Only fully completed days count (open / half check-ins are excluded).
+ * Period balance from completed check-in/out day totals vs daily target.
+ * Example: Fri 7h + Mon 10.5h @ 9h → signed −0.5h pending.
  */
 export function periodBalance(
   dayMinutes: Iterable<number>,
   dailyTargetMinutes: number,
-): { workDays: number; expectedMinutes: number; pendingMinutes: number; overtimeMinutes: number } {
+): {
+  workDays: number;
+  expectedMinutes: number;
+  totalMinutes: number;
+  pendingMinutes: number;
+  overtimeMinutes: number;
+  /** + surplus / − owed */
+  signedMinutes: number;
+} {
   let workDays = 0;
   let total = 0;
   for (const mins of dayMinutes) {
@@ -99,40 +106,61 @@ export function periodBalance(
     total += Math.max(0, mins);
   }
   const expectedMinutes = workDays * dailyTargetMinutes;
+  const signedMinutes = total - expectedMinutes;
   return {
     workDays,
     expectedMinutes,
-    pendingMinutes: Math.max(0, expectedMinutes - total),
-    overtimeMinutes: Math.max(0, total - expectedMinutes),
+    totalMinutes: total,
+    pendingMinutes: Math.max(0, -signedMinutes),
+    overtimeMinutes: Math.max(0, signedMinutes),
+    signedMinutes,
   };
 }
 
+type ClosedEntry = { checkIn: Date; checkOut: Date };
+
 /**
- * Live period remaining while today is in progress:
- * - Debt comes only from completed earlier days
- * - Today's open/half check-in does NOT add another 9h of debt
- * - Today's overtime (over 9h) pays down that completed-day debt
+ * Surplus/owed from entries that have both check-in and check-out only.
+ * Open sessions are ignored. Minutes = checkOut − checkIn per entry,
+ * summed by local day, then compared to 9h × completed days.
+ */
+export function balanceFromClosedEntries(
+  entries: ClosedEntry[],
+  dailyTargetMinutes: number,
+  timeZone = "Asia/Karachi",
+  options?: { excludeDayKey?: string },
+) {
+  const minutesByDay = new Map<string, number>();
+  for (const e of entries) {
+    const key = localDayKey(e.checkIn, timeZone);
+    if (options?.excludeDayKey && key === options.excludeDayKey) continue;
+    const mins = sessionMinutes(e.checkIn, e.checkOut);
+    if (mins <= 0) continue;
+    minutesByDay.set(key, (minutesByDay.get(key) ?? 0) + mins);
+  }
+  return periodBalance(minutesByDay.values(), dailyTargetMinutes);
+}
+
+/**
+ * Live today figures. Period signed balance is passed through from
+ * completed check-in/out entries only (not inflated by an open session).
  */
 export function livePeriodBalance(opts: {
-  priorPendingMinutes: number;
+  periodSignedMinutes: number;
   todayElapsedMinutes: number;
   dailyTargetMinutes: number;
 }) {
   const todayElapsed = Math.max(0, opts.todayElapsedMinutes);
   const todayRemaining = Math.max(0, opts.dailyTargetMinutes - todayElapsed);
   const todayOvertime = Math.max(0, todayElapsed - opts.dailyTargetMinutes);
-  const priorPending = Math.max(0, opts.priorPendingMinutes);
-  const periodPendingMinutes = Math.max(0, priorPending - todayOvertime);
-  const periodOvertimeMinutes = Math.max(0, todayOvertime - priorPending);
-  // + surplus / − owed
-  const periodSignedMinutes = periodOvertimeMinutes - periodPendingMinutes;
+  const periodSignedMinutes = opts.periodSignedMinutes;
   const todaySignedMinutes = todayElapsed - opts.dailyTargetMinutes;
 
   return {
     todayRemainingMinutes: todayRemaining,
     todayOvertimeMinutes: todayOvertime,
-    periodPendingMinutes,
-    periodOvertimeMinutes,
+    periodPendingMinutes: Math.max(0, -periodSignedMinutes),
+    periodOvertimeMinutes: Math.max(0, periodSignedMinutes),
     periodSignedMinutes,
     todaySignedMinutes,
   };

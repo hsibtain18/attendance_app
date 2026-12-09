@@ -2,11 +2,11 @@ import { EntryType } from "@prisma/client";
 import { fromZonedTime } from "date-fns-tz";
 import { prisma } from "@/lib/prisma";
 import {
+  balanceFromClosedEntries,
   formatDuration,
   getReportingPeriod,
   localDayKey,
   overtimeMinutes,
-  periodBalance,
   remainingMinutes,
   sessionMinutes,
   todayBounds,
@@ -38,8 +38,13 @@ export async function getDashboardData(userId: string) {
   );
 
   const now = new Date();
-  const periodMinutes = periodSessions.reduce(
-    (sum, s) => sum + sessionMinutes(s.checkIn, s.checkOut, now),
+  // Total + surplus: ONLY entries with both check-in and check-out
+  const closedEntries = periodSessions
+    .filter((s) => s.checkOut != null)
+    .map((s) => ({ checkIn: s.checkIn, checkOut: s.checkOut! }));
+
+  const periodMinutes = closedEntries.reduce(
+    (sum, s) => sum + sessionMinutes(s.checkIn, s.checkOut),
     0,
   );
   const todayElapsed = todaySessions.reduce(
@@ -47,34 +52,20 @@ export async function getDashboardData(userId: string) {
     0,
   );
 
-  // Carry-over uses COMPLETED days only (every session that day has check-out).
-  // Open / half check-ins are excluded so checking in does not add a full 9h debt.
-  type DayAgg = { minutes: number; complete: boolean };
-  const dayAgg = new Map<string, DayAgg>();
-  for (const s of periodSessions) {
-    const key = localDayKey(s.checkIn, tz);
-    const prev = dayAgg.get(key) ?? { minutes: 0, complete: true };
-    const closed = Boolean(s.checkOut);
-    dayAgg.set(key, {
-      // Open sessions: count live minutes for today's elapsed only; not for completed-day debt
-      minutes: prev.minutes + (closed ? sessionMinutes(s.checkIn, s.checkOut, now) : 0),
-      complete: prev.complete && closed,
-    });
-  }
+  const todayHasOpen = todaySessions.some((s) => !s.checkOut);
+  const todayHasClosed = todaySessions.some((s) => s.checkOut != null);
+  // Include today in period balance only when every session that day is checked out
+  const todayFullyComplete = todayHasClosed && !todayHasOpen;
 
-  const completedDayMinutes = [...dayAgg.entries()]
-    .filter(([key, day]) => key !== todayKey && day.complete && day.minutes > 0)
-    .map(([, day]) => day.minutes);
-
-  // If today is fully checked out, include it in completed balance (Fri/Mon example)
-  const todayAgg = dayAgg.get(todayKey);
-  const todayFullyComplete = Boolean(todayAgg?.complete && todaySessions.length > 0);
-  const completedIncludingToday = todayFullyComplete
-    ? [...completedDayMinutes, todayAgg!.minutes]
-    : completedDayMinutes;
-
-  const completedBalance = periodBalance(completedIncludingToday, settings.dailyTargetMinutes);
-  const priorBalance = periodBalance(completedDayMinutes, settings.dailyTargetMinutes);
+  const periodBalanceResult = balanceFromClosedEntries(
+    closedEntries,
+    settings.dailyTargetMinutes,
+    tz,
+    todayFullyComplete ? undefined : { excludeDayKey: todayKey },
+  );
+  const priorBalance = balanceFromClosedEntries(closedEntries, settings.dailyTargetMinutes, tz, {
+    excludeDayKey: todayKey,
+  });
 
   const open =
     periodSessions.find((s) => !s.checkOut) ??
@@ -83,13 +74,9 @@ export async function getDashboardData(userId: string) {
   const target = settings.dailyTargetMinutes;
   const todayRemaining = remainingMinutes(todayElapsed, target);
   const todayOvertime = overtimeMinutes(todayElapsed, target);
-  // While today is open: period debt = completed-days pending minus today's OT only
-  const periodPending = todayFullyComplete
-    ? completedBalance.pendingMinutes
-    : Math.max(0, priorBalance.pendingMinutes - todayOvertime);
-  const periodOvertime = todayFullyComplete
-    ? completedBalance.overtimeMinutes
-    : Math.max(0, todayOvertime - priorBalance.pendingMinutes);
+  const periodSigned = periodBalanceResult.signedMinutes;
+  const periodPending = periodBalanceResult.pendingMinutes;
+  const periodOvertime = periodBalanceResult.overtimeMinutes;
 
   return {
     periodLabel: period.label,
@@ -103,14 +90,16 @@ export async function getDashboardData(userId: string) {
     todayRemainingFormatted: formatDuration(todayRemaining),
     overtimeMinutes: todayOvertime,
     overtimeFormatted: formatDuration(todayOvertime),
-    // Completed-entry carry-over (open check-in does not inflate this)
     periodPendingMinutes: periodPending,
     periodPendingFormatted: formatDuration(periodPending),
     periodOvertimeMinutes: periodOvertime,
     periodOvertimeFormatted: formatDuration(periodOvertime),
-    periodWorkDays: completedBalance.workDays,
-    periodExpectedMinutes: completedBalance.expectedMinutes,
+    periodSignedMinutes: periodSigned,
+    periodWorkDays: periodBalanceResult.workDays,
+    periodExpectedMinutes: periodBalanceResult.expectedMinutes,
     priorPendingMinutes: priorBalance.pendingMinutes,
+    priorOvertimeMinutes: priorBalance.overtimeMinutes,
+    priorSignedMinutes: priorBalance.signedMinutes,
     dailyTargetMinutes: target,
     dailyTargetFormatted: formatDuration(target),
     checkedIn: Boolean(open),

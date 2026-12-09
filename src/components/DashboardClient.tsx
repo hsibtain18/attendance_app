@@ -21,8 +21,11 @@ type Dashboard = {
   periodPendingFormatted: string;
   periodOvertimeMinutes: number;
   periodOvertimeFormatted: string;
+  periodSignedMinutes?: number;
   periodWorkDays: number;
   priorPendingMinutes: number;
+  priorOvertimeMinutes?: number;
+  priorSignedMinutes?: number;
   dailyTargetMinutes: number;
   dailyTargetFormatted: string;
   checkedIn: boolean;
@@ -108,14 +111,18 @@ export function DashboardClient({ initial }: { initial: Dashboard }) {
     }
   }
 
+  // Period surplus/owed comes from completed check-in/out entries only (server).
+  const periodSignedFromEntries =
+    data.periodSignedMinutes ??
+    data.priorSignedMinutes ??
+    (data.priorOvertimeMinutes ?? 0) - (data.priorPendingMinutes ?? 0);
   const balance = livePeriodBalance({
-    priorPendingMinutes: data.priorPendingMinutes ?? 0,
+    periodSignedMinutes: periodSignedFromEntries,
     todayElapsedMinutes: liveElapsed,
     dailyTargetMinutes: data.dailyTargetMinutes,
   });
   const todayRemaining = balance.todayRemainingMinutes;
   const todayOvertime = balance.todayOvertimeMinutes;
-  // Signed period balance: − owed, + over (never hide the amount)
   const periodSigned = balance.periodSignedMinutes;
   const todaySigned = balance.todaySignedMinutes;
   // Estimate when today's 9h is done; if already over, when catch-up OT clears debt
@@ -171,7 +178,7 @@ export function DashboardClient({ initial }: { initial: Dashboard }) {
           {data.totalPeriodFormatted}
         </p>
         <p className="mt-2 text-slate-500">
-          − owed · + over target (completed days; today&apos;s OT pays down debt)
+          Total and balance use completed check-in / check-out entries only (− owed · + surplus)
         </p>
         <div className="mt-6">
           <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-950/60">
