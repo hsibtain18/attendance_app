@@ -68,6 +68,10 @@ export function HistoryTable({ rows }: { rows: HistoryRow[] }) {
   const [busy, setBusy] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showDeleted, setShowDeleted] = useState(false);
+
+  const deletedCount = rows.filter((r) => r.deletedAt).length;
+  const visibleRows = showDeleted ? rows : rows.filter((r) => !r.deletedAt);
 
   function openEdit(row: HistoryRow) {
     setEditing(row);
@@ -102,7 +106,7 @@ export function HistoryTable({ rows }: { rows: HistoryRow[] }) {
 
   async function markDeleted(row: HistoryRow) {
     const ok = window.confirm(
-      "Mark this entry as deleted? It stays in history, greyed out, and is left out of totals.",
+      "Mark this entry as deleted? It is hidden from the list (Show deleted to view) and left out of totals.",
     );
     if (!ok) return;
     setDeletingId(row.id);
@@ -121,7 +125,20 @@ export function HistoryTable({ rows }: { rows: HistoryRow[] }) {
 
   return (
     <>
-      <div className="mt-8 overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+      <div className="mt-8 flex flex-wrap items-center justify-end gap-2">
+        {deletedCount > 0 ? (
+          <button
+            type="button"
+            onClick={() => setShowDeleted((v) => !v)}
+            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            {showDeleted
+              ? "Hide deleted"
+              : `Show deleted (${deletedCount})`}
+          </button>
+        ) : null}
+      </div>
+      <div className="mt-3 overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
         <table className="min-w-full text-left text-sm">
           <thead className="bg-slate-100 text-slate-500 dark:bg-slate-900 dark:text-slate-400">
             <tr>
@@ -134,14 +151,16 @@ export function HistoryTable({ rows }: { rows: HistoryRow[] }) {
             </tr>
           </thead>
           <tbody className="bg-white dark:bg-transparent">
-            {rows.length === 0 ? (
+            {visibleRows.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                  No attendance yet.
+                  {rows.length === 0
+                    ? "No attendance yet."
+                    : "No active entries. Use Show deleted to view greyed-out rows."}
                 </td>
               </tr>
             ) : (
-              rows.map((r) => (
+              visibleRows.map((r) => (
                 <tr key={r.id} className={rowClass(r.durationTone)}>
                   <td className={`px-4 py-3 ${r.deletedAt ? "line-through" : ""}`}>
                     <LocalDate iso={r.checkIn} />
@@ -209,9 +228,12 @@ export function HistoryTable({ rows }: { rows: HistoryRow[] }) {
           <span className="inline-flex items-center gap-2">
             <span className="h-3 w-3 rounded bg-sky-200 dark:bg-sky-800" /> In progress
           </span>
-          <span className="inline-flex items-center gap-2">
-            <span className="h-3 w-3 rounded bg-slate-300 dark:bg-slate-600" /> Deleted (not in totals)
-          </span>
+          {showDeleted ? (
+            <span className="inline-flex items-center gap-2">
+              <span className="h-3 w-3 rounded bg-slate-300 dark:bg-slate-600" /> Deleted (not in
+              totals)
+            </span>
+          ) : null}
         </div>
         {error && !editing ? (
           <p className="border-t border-slate-200 px-4 py-3 text-sm text-red-600 dark:border-slate-800 dark:text-red-300">

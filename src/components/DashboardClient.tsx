@@ -168,31 +168,37 @@ export function DashboardClient({ initial }: { initial: Dashboard }) {
         <p className="mt-2 text-slate-500">
           Period debt uses completed entries only; today&apos;s overtime pays it down.
         </p>
+        {/* Remaining only shown when > 0; at 0 or surplus it stays 0 / Caught up */}
         <div className="mt-6">
           <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-950/60">
             <p className="text-xs uppercase tracking-wide text-slate-500">Period remaining</p>
-            <p
-              className={`mt-1 text-2xl font-semibold ${
-                remaining > 0
-                  ? "text-amber-600 dark:text-amber-300"
-                  : "text-emerald-600 dark:text-emerald-300"
-              }`}
-            >
-              {formatDuration(remaining)}
-            </p>
-            {(data.priorPendingMinutes ?? 0) > 0 && remaining > 0 ? (
-              <p className="mt-1 text-xs text-slate-500">
-                From completed days
-                {todayOvertime > 0
-                  ? ` · ${formatDuration(todayOvertime)} OT applied`
-                  : ""}
-              </p>
-            ) : null}
-            {periodOvertime > 0 ? (
-              <p className="mt-1 text-xs text-emerald-600 dark:text-emerald-300">
-                Period surplus: {formatDuration(periodOvertime)}
-              </p>
-            ) : null}
+            {remaining > 0 ? (
+              <>
+                <p className="mt-1 text-2xl font-semibold text-amber-600 dark:text-amber-300">
+                  {formatDuration(remaining)}
+                </p>
+                {(data.priorPendingMinutes ?? 0) > 0 ? (
+                  <p className="mt-1 text-xs text-slate-500">
+                    From completed days
+                    {todayOvertime > 0
+                      ? ` · ${formatDuration(todayOvertime)} OT applied`
+                      : ""}
+                  </p>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <p className="mt-1 text-2xl font-semibold text-emerald-600 dark:text-emerald-300">
+                  Caught up
+                </p>
+                <p className="mt-1 text-xs text-slate-500">Remaining stays at 0 after target is met</p>
+                {periodOvertime > 0 ? (
+                  <p className="mt-1 text-xs text-emerald-600 dark:text-emerald-300">
+                    Period surplus: {formatDuration(periodOvertime)}
+                  </p>
+                ) : null}
+              </>
+            )}
           </div>
         </div>
       </section>
@@ -206,20 +212,22 @@ export function DashboardClient({ initial }: { initial: Dashboard }) {
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
           <p className="text-sm text-slate-500 dark:text-slate-400">TODAY&apos;S REMAINING</p>
-          <p
-            className={`mt-2 text-4xl font-semibold ${
-              todayRemaining > 0
-                ? "text-amber-600 dark:text-amber-300"
-                : "text-emerald-600 dark:text-emerald-300"
-            }`}
-          >
-            {formatDuration(todayRemaining)}
-          </p>
-          {todayOvertime > 0 ? (
-            <p className="mt-2 text-sm text-emerald-600 dark:text-emerald-300">
-              Today overtime: {formatDuration(todayOvertime)} (reduces period debt)
+          {todayRemaining > 0 ? (
+            <p className="mt-2 text-4xl font-semibold text-amber-600 dark:text-amber-300">
+              {formatDuration(todayRemaining)}
             </p>
-          ) : null}
+          ) : (
+            <>
+              <p className="mt-2 text-4xl font-semibold text-emerald-600 dark:text-emerald-300">
+                Target met
+              </p>
+              {todayOvertime > 0 ? (
+                <p className="mt-2 text-sm text-emerald-600 dark:text-emerald-300">
+                  Today overtime: {formatDuration(todayOvertime)} (reduces period debt)
+                </p>
+              ) : null}
+            </>
+          )}
         </div>
       </section>
 
@@ -238,7 +246,9 @@ export function DashboardClient({ initial }: { initial: Dashboard }) {
           {data.openSession ? " · Current session running" : ""}
         </p>
         <p className="mt-2 text-slate-600 dark:text-slate-300">
-          Period remaining: {formatDuration(remaining)}
+          {remaining > 0
+            ? `Period remaining: ${formatDuration(remaining)}`
+            : "Period remaining: caught up (0)"}
           {estimatedCheckout ? ` · Estimated checkout: ${estimatedCheckout}` : ""}
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
