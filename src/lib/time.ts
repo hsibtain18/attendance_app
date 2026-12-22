@@ -117,12 +117,18 @@ export function periodBalance(
   };
 }
 
-type ClosedEntry = { checkIn: Date; checkOut: Date };
+type ClosedEntry = {
+  checkIn: Date;
+  checkOut: Date;
+  /** ABSENT days count toward the 9h target with 0 worked minutes. */
+  entryType?: string;
+};
 
 /**
  * Surplus/owed from entries that have both check-in and check-out only.
  * Open sessions are ignored. Minutes = checkOut − checkIn per entry,
- * summed by local day, then compared to 9h × completed days.
+ * summed by local day, then compared to 9h × those days.
+ * ABSENT entries add a day at 0h (reduces surplus / increases owed by daily target).
  */
 export function balanceFromClosedEntries(
   entries: ClosedEntry[],
@@ -134,8 +140,9 @@ export function balanceFromClosedEntries(
   for (const e of entries) {
     const key = localDayKey(e.checkIn, timeZone);
     if (options?.excludeDayKey && key === options.excludeDayKey) continue;
-    const mins = sessionMinutes(e.checkIn, e.checkOut);
-    if (mins <= 0) continue;
+    const isAbsent = e.entryType === "ABSENT";
+    const mins = isAbsent ? 0 : sessionMinutes(e.checkIn, e.checkOut);
+    if (!isAbsent && mins <= 0) continue;
     minutesByDay.set(key, (minutesByDay.get(key) ?? 0) + mins);
   }
   return periodBalance(minutesByDay.values(), dailyTargetMinutes);

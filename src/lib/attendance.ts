@@ -41,12 +41,16 @@ export async function getDashboardData(userId: string) {
   // Total + surplus: ONLY entries with both check-in and check-out
   const closedEntries = periodSessions
     .filter((s) => s.checkOut != null)
-    .map((s) => ({ checkIn: s.checkIn, checkOut: s.checkOut! }));
+    .map((s) => ({
+      checkIn: s.checkIn,
+      checkOut: s.checkOut!,
+      entryType: s.entryType,
+    }));
 
-  const periodMinutes = closedEntries.reduce(
-    (sum, s) => sum + sessionMinutes(s.checkIn, s.checkOut),
-    0,
-  );
+  // Total worked hours: exclude ABSENT (0h) markers
+  const periodMinutes = closedEntries
+    .filter((s) => s.entryType !== EntryType.ABSENT)
+    .reduce((sum, s) => sum + sessionMinutes(s.checkIn, s.checkOut), 0);
   const todayElapsed = todaySessions.reduce(
     (sum, s) => sum + sessionMinutes(s.checkIn, s.checkOut, now),
     0,
@@ -183,6 +187,49 @@ export async function addHoursOnDate(
   return createManualSession(userId, checkIn, checkOut);
 }
 
+/**
+ * Mark a calendar day absent: 0 worked hours, still counts as a target day
+ * so surplus/owed adjusts by −dailyTarget (e.g. −9h).
+ */
+export async function markAbsent(
+  userId: string,
+  dateYmd: string,
+  timeZone = "Asia/Karachi",
+) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateYmd)) {
+    throw new Error("Invalid date. Use YYYY-MM-DD.");
+  }
+
+  const dayStart = fromZonedTime(`${dateYmd}T00:00:00`, timeZone);
+  const dayEnd = fromZonedTime(`${dateYmd}T23:59:59.999`, timeZone);
+
+  const existing = await prisma.attendanceSession.findMany({
+    where: {
+      userId,
+      deletedAt: null,
+      checkIn: { gte: dayStart, lte: dayEnd },
+    },
+  });
+  if (existing.some((s) => s.entryType === EntryType.ABSENT)) {
+    throw new Error("This day is already marked absent.");
+  }
+  if (existing.some((s) => s.entryType !== EntryType.ABSENT)) {
+    throw new Error("Cannot mark absent: this day already has attendance.");
+  }
+
+  // Same check-in/out so duration is 0; day still counts via ABSENT in balance
+  const atNoon = fromZonedTime(`${dateYmd}T12:00:00`, timeZone);
+  return prisma.attendanceSession.create({
+    data: {
+      userId,
+      checkIn: atNoon,
+      checkOut: atNoon,
+      entryType: EntryType.ABSENT,
+      attendanceTimezone: timeZone,
+    },
+  });
+}
+
 export async function checkOut(userId: string, checkOut: Date) {
   const open = await prisma.attendanceSession.findFirst({
     where: { userId, checkOut: null, deletedAt: null },
@@ -285,10 +332,23 @@ export async function listHistory(userId: string) {
 
   return sessions.map((s) => {
     const deleted = Boolean(s.deletedAt);
-    const mins = s.checkOut ? sessionMinutes(s.checkIn, s.checkOut, now) : null;
+    const isAbsent = s.entryType === EntryType.ABSENT;
+    const mins = isAbsent
+      ? 0
+      : s.checkOut
+        ? sessionMinutes(s.checkIn, s.checkOut, now)
+        : null;
     // short <1h · under = below daily target · long = over target · open = no checkout
-    let durationTone: "short" | "under" | "normal" | "long" | "open" | "deleted" = "normal";
+    let durationTone:
+      | "short"
+      | "under"
+      | "normal"
+      | "long"
+      | "open"
+      | "absent"
+      | "deleted" = "normal";
     if (deleted) durationTone = "deleted";
+    else if (isAbsent) durationTone = "absent";
     else if (mins === null) durationTone = "open";
     else if (mins < 60) durationTone = "short";
     else if (mins < target) durationTone = "under";
@@ -302,10 +362,20 @@ export async function listHistory(userId: string) {
       createdAt: s.createdAt.toISOString(),
       deletedAt: s.deletedAt?.toISOString() ?? null,
       durationMinutes: mins,
-      durationFormatted: mins !== null ? formatDuration(mins) : "In progress",
+      durationFormatted: isAbsent
+        ? "Absent"
+        : mins !== null
+          ? formatDuration(mins)
+          : "In progress",
       durationTone,
       dailyTargetMinutes: target,
-      status: deleted ? "deleted" : s.checkOut ? "complete" : "incomplete",
+      status: deleted
+        ? "deleted"
+        : isAbsent
+          ? "absent"
+          : s.checkOut
+            ? "complete"
+            : "incomplete",
     };
   });
 }

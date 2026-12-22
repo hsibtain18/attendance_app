@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { addHoursOnDate, checkIn, createManualSession } from "@/lib/attendance";
+import {
+  addHoursOnDate,
+  checkIn,
+  createManualSession,
+  markAbsent,
+} from "@/lib/attendance";
 import { EntryType } from "@prisma/client";
 
 export async function POST(req: Request) {
@@ -12,6 +17,12 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
 
   try {
+    // Mark absent: { absent: true, date: "YYYY-MM-DD" } → −9h vs target / surplus
+    if (body.absent === true && typeof body.date === "string") {
+      const row = await markAbsent(session.user.id, body.date);
+      return NextResponse.json(row);
+    }
+
     // Simple hours block for totals: { date: "YYYY-MM-DD", hours, minutes? }
     if (typeof body.date === "string" && (body.hours != null || body.minutes != null)) {
       const hours = Number(body.hours ?? 0);

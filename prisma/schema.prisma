@@ -10,6 +10,7 @@ datasource db {
 enum EntryType {
   RECORDED
   MANUAL
+  ABSENT
 }
 
 model User {
