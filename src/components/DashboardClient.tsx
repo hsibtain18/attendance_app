@@ -162,6 +162,12 @@ export function DashboardClient({ initial }: { initial: Dashboard }) {
           >
             History
           </Link>
+          <Link
+            href="/settings"
+            className="text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+          >
+            Settings
+          </Link>
           <button
             type="button"
             className="text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"

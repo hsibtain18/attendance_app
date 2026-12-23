@@ -315,6 +315,61 @@ export async function softDeleteSession(userId: string, sessionId: string) {
   });
 }
 
+export async function getReportingSettings(userId: string) {
+  const settings = await prisma.reportingSettings.upsert({
+    where: { userId },
+    create: { userId },
+    update: {},
+  });
+
+  const period = getReportingPeriod(new Date(), settings.periodStartDay, settings.timezone);
+
+  return {
+    periodStartDay: settings.periodStartDay,
+    dailyTargetMinutes: settings.dailyTargetMinutes,
+    dailyTargetHours: settings.dailyTargetMinutes / 60,
+    timezone: settings.timezone,
+    periodLabel: period.label,
+    periodStart: period.start.toISOString(),
+    periodEnd: period.end.toISOString(),
+  };
+}
+
+export async function updateReportingSettings(
+  userId: string,
+  data: { periodStartDay?: number; dailyTargetMinutes?: number },
+) {
+  const patch: { periodStartDay?: number; dailyTargetMinutes?: number } = {};
+
+  if (data.periodStartDay !== undefined) {
+    const day = Math.floor(data.periodStartDay);
+    if (!Number.isFinite(day) || day < 1 || day > 28) {
+      throw new Error("Period start day must be between 1 and 28.");
+    }
+    patch.periodStartDay = day;
+  }
+
+  if (data.dailyTargetMinutes !== undefined) {
+    const mins = Math.floor(data.dailyTargetMinutes);
+    if (!Number.isFinite(mins) || mins < 60 || mins > 24 * 60) {
+      throw new Error("Daily target must be between 1 and 24 hours.");
+    }
+    patch.dailyTargetMinutes = mins;
+  }
+
+  if (Object.keys(patch).length === 0) {
+    throw new Error("Nothing to update.");
+  }
+
+  await prisma.reportingSettings.upsert({
+    where: { userId },
+    create: { userId, ...patch },
+    update: patch,
+  });
+
+  return getReportingSettings(userId);
+}
+
 export async function listHistory(userId: string) {
   const settings = await prisma.reportingSettings.upsert({
     where: { userId },

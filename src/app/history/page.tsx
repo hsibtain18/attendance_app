@@ -28,6 +28,9 @@ export default async function HistoryPage() {
           <div className="flex flex-wrap items-center gap-2">
             <ThemeToggle />
             <InstallAppButton />
+            <Link href="/settings" className="text-slate-600 hover:text-slate-900 dark:text-slate-300">
+              Settings
+            </Link>
             <Link href="/dashboard" className="text-sky-600 hover:text-sky-500 dark:text-sky-400">
               ← Dashboard
             </Link>

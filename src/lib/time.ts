@@ -2,34 +2,49 @@ import {
   addMonths,
   differenceInMinutes,
   endOfDay,
+  endOfMonth,
   format,
   setDate,
   startOfDay,
+  startOfMonth,
   subMonths,
 } from "date-fns";
 import { toZonedTime, fromZonedTime } from "date-fns-tz";
 
 export type Period = { start: Date; end: Date; label: string };
 
-/** Reporting period that contains `instant`, based on start day (default 26). */
+/**
+ * Reporting period that contains `instant`.
+ * periodStartDay = 1 → calendar month (1st → last day).
+ * periodStartDay = 26 → 26th → 25th of next month (default).
+ */
 export function getReportingPeriod(
   instant: Date,
   periodStartDay = 26,
   timeZone = "Asia/Karachi",
 ): Period {
+  const startDay = Math.min(28, Math.max(1, Math.floor(periodStartDay) || 26));
   const local = toZonedTime(instant, timeZone);
-  const day = local.getDate();
 
   let periodStartLocal: Date;
-  if (day >= periodStartDay) {
-    periodStartLocal = setDate(startOfDay(local), periodStartDay);
-  } else {
-    const prev = subMonths(local, 1);
-    periodStartLocal = setDate(startOfDay(prev), periodStartDay);
-  }
+  let periodEndLocal: Date;
 
-  const nextMonth = addMonths(periodStartLocal, 1);
-  const periodEndLocal = endOfDay(setDate(nextMonth, periodStartDay - 1));
+  if (startDay === 1) {
+    periodStartLocal = startOfMonth(local);
+    periodEndLocal = endOfMonth(local);
+  } else {
+    const day = local.getDate();
+    if (day >= startDay) {
+      periodStartLocal = setDate(startOfDay(local), startDay);
+    } else {
+      const prev = subMonths(local, 1);
+      periodStartLocal = setDate(startOfDay(prev), startDay);
+    }
+    const nextMonth = addMonths(periodStartLocal, 1);
+    // day 0 of next month = last day of current period month when startDay is 1;
+    // for startDay > 1, end is the day before the next start day.
+    periodEndLocal = endOfDay(setDate(nextMonth, startDay - 1));
+  }
 
   const start = fromZonedTime(periodStartLocal, timeZone);
   const end = fromZonedTime(periodEndLocal, timeZone);
